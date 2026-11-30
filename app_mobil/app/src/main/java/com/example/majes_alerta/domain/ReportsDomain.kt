@@ -51,11 +51,15 @@ object ReportsDomain {
     /** Valor aproximado de lo sustraído (clave de API → etiqueta). Igual que en landing_page/analytics.py. */
     val VALUE_BANDS = linkedMapOf(
         "sin_dato" to "No indicado",
-        "bajo" to "Hasta S/ 535 (10% de la UIT)",
-        "medio" to "S/ 536 a S/ 2 000",
+        "bajo" to "Hasta S/ 550 (10% de la UIT 2026)",
+        "medio" to "S/ 551 a S/ 2 000",
         "alto" to "S/ 2 001 a S/ 10 000",
         "muy_alto" to "Más de S/ 10 000"
     )
+
+    fun valueBands(year: Int = 2026): Map<String, String> = if (year == 2025) {
+        VALUE_BANDS + mapOf("bajo" to "Hasta S/ 535 (referencia 2025)", "medio" to "S/ 536 a S/ 2 000 (referencia 2025)")
+    } else VALUE_BANDS
 
     /** Estados del servidor → texto que muestra la app. */
     val SERVER_STATES = mapOf(
@@ -113,7 +117,8 @@ object ReportsDomain {
             weapon = false,
             injury = false,
             consent = false,
-            valueBand = "sin_dato"
+            valueBand = "sin_dato",
+            valueBasisYear = 2026
         )
     }
 
@@ -200,10 +205,10 @@ object ReportsDomain {
         }.map { it.id }
     }
 
-    /** Un robo de vehículo sin valor indicado se asume al menos "alto" (misma regla que la web). */
+    /** Conserva el rango declarado, igual que el servidor. */
     fun valueBand(type: String, band: String?): String {
         val b = if (band != null && band in VALUE_BANDS) band else "sin_dato"
-        return if (type == VEHICLE && b in setOf("sin_dato", "bajo", "medio")) "alto" else b
+        return b
     }
 
     /** Índice de daño: 1 base + valor + violencia o amenaza 2 + arma 3 + lesión 4. Igual que la web. */
@@ -222,7 +227,7 @@ object ReportsDomain {
     fun criticalReasons(r: Report): List<String> {
         val reasons = mutableListOf<String>()
         if (r.injury) reasons.add("Lesión reportada")
-        if (r.type == VEHICLE) reasons.add("Robo de vehículo")
+        if (r.type == VEHICLE) reasons.add("Hecho contra vehículo o autopartes; verificar alcance y valor")
         if (valueBand(r.type, r.valueBand) == "muy_alto" && r.type != VEHICLE) reasons.add("Pérdida mayor a S/ 10 000")
         if (reasons.isEmpty() && harm(r) >= 6) reasons.add("Índice de daño ≥ 6")
         return reasons

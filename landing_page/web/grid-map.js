@@ -29,6 +29,7 @@ export class GeoMap {
         this.select(p);
       } else {
         const near = this.cells.map(c => ({c, p: this.xy(c)})).find(({p}) => Math.hypot(p.x - x, p.y - y) < 36);
+        if (near && options.onCell) { options.onCell(near.c.name); return; }
         const tip = element.querySelector('.map-tooltip'); tip.hidden = !near;
         if (near) tip.textContent = `${near.c.name}: ${near.c.count} reportes ficticios validados. Ubicación agrupada.`;
       }

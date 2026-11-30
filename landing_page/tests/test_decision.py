@@ -40,10 +40,12 @@ class DecisionTests(unittest.TestCase):
         self.assertEqual(zones[0]['rank_by_count'], 2)
         self.assertEqual(zones[0]['rank_by_harm'], 1)
 
-    def test_vehicle_without_value_is_assumed_high(self):
+    def test_vehicle_value_is_not_invented(self):
         car = record('c', subtype='vehiculo', value='sin_dato')
-        self.assertEqual(value_band(car), 'alto')
-        self.assertIn('Robo de vehículo', critical_reasons(car))
+        self.assertEqual(value_band(car), 'sin_dato')
+        self.assertTrue(any('verificar alcance' in reason for reason in critical_reasons(car)))
+        for declared in ('bajo', 'medio', 'alto'):
+            self.assertEqual(value_band({**car, 'value_band': declared}), declared)
 
     def test_harm_parts_add_up(self):
         r = record('x', value='alto', weapon=True, injury=True)

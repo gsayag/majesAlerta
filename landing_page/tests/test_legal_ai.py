@@ -113,7 +113,9 @@ class AiTests(unittest.TestCase):
         finally:
             ai_analysis.anthropic, ai_analysis.ask_claude = saved_sdk, saved_ask
         self.assertEqual(result['source'], 'claude')
-        self.assertEqual([z['zona'] for z in result['analysis']['zonas_prioritarias']], [result['map_cells'][0]['name']])
+        zones = [z['zona'] for z in result['analysis']['zonas_prioritarias']]
+        self.assertNotIn('Celda Z99', zones)
+        self.assertEqual(zones, [z['name'] for z in result['map_cells']])
 
 
 if __name__ == '__main__':

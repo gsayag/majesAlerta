@@ -1,3 +1,7 @@
+> Validación actual 3.0: consultar [PLATAFORMA_3_0.md](PLATAFORMA_3_0.md), pruebas preventivas, reactivas, predictivas, permisos, respaldos y navegador. Las secciones siguientes conservan el registro histórico.
+
+> Esta es la validación histórica de 2.0. Para las 76 pruebas Python, 6 JavaScript y comprobaciones de navegador actuales, ver [CAMBIOS_2_1.md](CAMBIOS_2_1.md).
+
 # Validación del demo 2.0
 
 Comprobaciones realizadas el 28/10/2026 en Linux/Python y Chromium. Los resultados se refieren a datos ficticios y escenarios controlados.

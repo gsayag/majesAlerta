@@ -594,10 +594,10 @@ fun ReportScreen(
                         color = AppInk
                     )
                     AppChips(
-                        items = ReportsDomain.VALUE_BANDS.values.toList(),
-                        selectedValue = ReportsDomain.VALUE_BANDS[currentDraft.valueBand ?: "sin_dato"] ?: "No indicado",
+                        items = ReportsDomain.valueBands(currentDraft.valueBasisYear ?: 2025).values.toList(),
+                        selectedValue = ReportsDomain.valueBands(currentDraft.valueBasisYear ?: 2025)[currentDraft.valueBand ?: "sin_dato"] ?: "No indicado",
                         onSelect = { label ->
-                            val key = ReportsDomain.VALUE_BANDS.entries.first { it.value == label }.key
+                            val key = ReportsDomain.valueBands(currentDraft.valueBasisYear ?: 2025).entries.first { it.value == label }.key
                             currentDraft = currentDraft.copy(valueBand = key)
                         }
                     )
@@ -1501,7 +1501,7 @@ fun DetailScreen(
                 )
 
                 Text(
-                    text = "Valor de lo sustraído: ${ReportsDomain.VALUE_BANDS[ReportsDomain.valueBand(report.type, report.valueBand)]} · Índice de daño ${ReportsDomain.harm(report)}",
+                    text = "Valor de lo sustraído: ${ReportsDomain.valueBands(report.valueBasisYear ?: 2025)[ReportsDomain.valueBand(report.type, report.valueBand)]} · Índice de daño ${ReportsDomain.harm(report)}",
                     fontSize = 12.sp,
                     color = AppInk
                 )

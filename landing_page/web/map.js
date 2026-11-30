@@ -107,6 +107,7 @@ export class GeoMap{
     if(!this.cells.length)return;
     const c=this.cells.reduce((a,b)=>Math.hypot(a.lat-p.lat,a.lng-p.lng)<Math.hypot(b.lat-p.lat,b.lng-p.lng)?a:b);
     if(Math.hypot(c.lat-p.lat,c.lng-p.lng)>.007)return;
+    if(this.options.onCell){this.options.onCell(c.name);return;}
     if(this.leaflet)window.L.popup().setLatLng([c.lat,c.lng]).setContent(`<strong>${c.name}</strong><br>${c.count} reportes validados<br>Celda aproximada, no una dirección.`).openOn(this.leaflet);
     if(this.google){this.info?.close();this.info=new window.google.maps.InfoWindow({position:{lat:c.lat,lng:c.lng},content:`<b>${c.name}</b><br>${c.count} reportes validados<br>Celda aproximada.`});this.info.open(this.google);}
   }
@@ -126,16 +127,18 @@ export class GeoMap{
     heatPaint(canvas.getContext('2d'),w,h,this.cells,project,p=>Math.abs(project({...p,lat:p.lat+.003}).y-project(p).y));
   }
   setCells(cells){this.cells=cells;this.grid?.setCells(cells);this.repaint();}
+  setSelectedZone(name){this.selectedZone=name;this.repaint();}
   setClusters(clusters){this.clusters=clusters;this.repaint();}
   setLayer(layer){this.layer=layer;this.grid?.setLayer(layer==='clusters'?'cells':layer);this.repaint();}
   repaint(){
     this.group?.clearLayers();this.shapes?.forEach(s=>s.setMap(null));this.shapes=[];
-    const rectangles=this.layer==='cells'?this.cells.map(c=>({cell:c,color:'#12645b',label:`${c.name}: ${c.count} reportes`})):
+    const rectangles=this.layer==='cells'?this.cells.map(c=>({cell:c,color:c.color||'#12645b',label:safe(c.label||`${c.name}: ${c.count} reportes`)})):
       this.layer==='clusters'?this.clusters.flatMap((g,i)=>g.cells.map(c=>({cell:c,color:colors[i%colors.length],label:`${g.name}: ${g.count} reportes. Huella aproximada.`,id:g.id}))):[];
     for(const {cell:c,color,label,id} of rectangles){
+      const selected=c.name===this.selectedZone;
       const b={south:c.lat-c.step/2,north:c.lat+c.step/2,west:c.lng-c.step/2,east:c.lng+c.step/2};
-      if(this.leaflet){const shape=window.L.rectangle([[b.south,b.west],[b.north,b.east]],{color,fillColor:color,fillOpacity:.24,weight:2}).bindPopup(label).addTo(this.group);if(id)shape.on('click',()=>this.options.onCluster?.(id));}
-      if(this.google){const shape=new window.google.maps.Rectangle({bounds:b,map:this.google,fillColor:color,strokeColor:color,strokeWeight:2,fillOpacity:.25});shape.addListener('click',()=>{if(id)this.options.onCluster?.(id);this.info?.close();this.info=new window.google.maps.InfoWindow({position:{lat:c.lat,lng:c.lng},content:label});this.info.open(this.google);});this.shapes.push(shape);}
+      if(this.leaflet){const shape=window.L.rectangle([[b.south,b.west],[b.north,b.east]],{color:selected?'#8a4b12':color,fillColor:color,fillOpacity:selected?.45:.24,weight:selected?4:2}).bindPopup(label).addTo(this.group);shape.on('click',()=>{if(id)this.options.onCluster?.(id);else this.options.onCell?.(c.name);});}
+      if(this.google){const shape=new window.google.maps.Rectangle({bounds:b,map:this.google,fillColor:color,strokeColor:selected?'#8a4b12':color,strokeWeight:selected?4:2,fillOpacity:selected?.45:.25});shape.addListener('click',()=>{if(id)this.options.onCluster?.(id);else if(this.options.onCell){this.options.onCell(c.name);return;}this.info?.close();this.info=new window.google.maps.InfoWindow({position:{lat:c.lat,lng:c.lng},content:label});this.info.open(this.google);});this.shapes.push(shape);}
     }
     this.drawHeat();this.overlay?.draw?.();
   }

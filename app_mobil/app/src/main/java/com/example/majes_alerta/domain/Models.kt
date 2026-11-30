@@ -38,7 +38,9 @@ data class Report(
     val trackingCode: String? = null,
     val syncError: String? = null,
     val force: String? = null,
-    val circumstances: List<String>? = null
+    val circumstances: List<String>? = null,
+    val submissionKey: String? = null,
+    val valueBasisYear: Int? = null
 )
 
 /** Estados de envío al servidor. */
@@ -60,7 +62,8 @@ data class DraftReport(
     val consent: Boolean = false,
     val valueBand: String? = null,
     val force: String? = null,
-    val circumstances: List<String>? = null
+    val circumstances: List<String>? = null,
+    val valueBasisYear: Int? = null
 )
 
 data class AppState(
