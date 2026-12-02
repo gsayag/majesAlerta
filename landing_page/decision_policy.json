@@ -1,0 +1,12 @@
+{
+  "version": "decision-policy-4.0",
+  "status": "reglas iniciales de demostración, pendientes de evaluación con responsables",
+  "minimum_reports": 8,
+  "minimum_distinct_weeks": 3,
+  "window_fraction": 0.6,
+  "maximum_window_hours": 8,
+  "preparation_minutes": 30,
+  "high_severe_reports": 2,
+  "recent_hours": 24,
+  "forecast_increase_ratio": 1.5
+}

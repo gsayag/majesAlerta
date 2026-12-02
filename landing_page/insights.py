@@ -6,7 +6,7 @@ from statistics import median
 from time import perf_counter
 from analytics import (BOUNDS, TYPES, STATUSES, VALID_STATUSES, VALUE_BANDS, HARM_VALUE, HARM_WEAPON, HARM_FORCE,
                        HARM_INJURY, CRITICAL_HARM, now, parse_time, selected, statistics, dbscan, priority,
-                       harm, critical_reasons, value_band)
+                       harm, critical_reasons, value_band, spatial_index, spatial_candidates)
 from legal import classify, distribution
 
 STEP = .006
@@ -31,7 +31,7 @@ def modalities(rows):
 def enhanced_statistics(rows, days=30, subtype='all', band='all', clock=None):
     started = perf_counter()
     clock = clock or now()
-    s = statistics(rows, days, subtype, band, clock)
+    s = statistics(rows, days, subtype, band, clock, include_labels=True)
     reviewed = [r for r in rows if r['status'] in VALID_STATUSES]
     current = selected(reviewed, days, subtype, band, clock)
     previous = selected(reviewed, days, subtype, band, clock, True)
@@ -66,7 +66,7 @@ def enhanced_statistics(rows, days=30, subtype='all', band='all', clock=None):
                            'publishable_weeks': sum(v >= 3 for v in weeks), 'total_weeks': n_bins,
                            'pattern': 'Recurrente' if sum(v >= 3 for v in weeks) >= 2 else 'Concentración del periodo'})
     recurrence.sort(key=lambda c: (-c['publishable_weeks'], -c['count']))
-    labels = dbscan(current)
+    labels = s.pop('_labels')
     clusters = []
     for label in sorted(set(labels)-{-1}):
         items = [r for r,l in zip(current,labels) if l == label]
@@ -159,6 +159,7 @@ def management_metrics(rows, history, evidence_ids, days=30, subtype='all', band
             if h['report_id'] not in first or t<first[h['report_id']]:first[h['report_id']]=t
     reviewed_times=[]; pending=[]; negative=0; complete=0; located=0
     scores=Counter()
+    indexed = spatial_index(rows)
     for r in cohort:
         created=parse_time(r['created_at'])
         if r['id'] in first:
@@ -171,7 +172,7 @@ def management_metrics(rows, history, evidence_ids, days=30, subtype='all', band
         located+=bool(isinstance(r.get('lat'),(int,float)) and isinstance(r.get('lng'),(int,float))
                       and math.isfinite(r['lat']) and math.isfinite(r['lng'])
                       and BOUNDS['south']<=r['lat']<=BOUNDS['north'] and BOUNDS['west']<=r['lng']<=BOUNDS['east'])
-        scores[priority(r,rows,clock)['level']]+=1
+        scores[priority(r,spatial_candidates(indexed,r),clock)['level']]+=1
     n=len(cohort)
     pct=lambda v:round(v/n*100,1) if n else None
     return {'total':n, 'days':days, 'states':[{'key':k,'label':v,'count':counts[k]} for k,v in STATUSES.items()],

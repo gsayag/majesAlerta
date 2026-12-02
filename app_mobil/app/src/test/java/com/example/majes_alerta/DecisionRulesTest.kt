@@ -25,7 +25,7 @@ class DecisionRulesTest {
     @Test
     fun carTheftAlertsAloneButGlassesDoNot() {
         assertTrue(ReportsDomain.criticalReasons(report(ReportsDomain.TYPES[0], "bajo")).isEmpty())
-        assertEquals(listOf("Robo de vehículo"), ReportsDomain.criticalReasons(report(ReportsDomain.VEHICLE, "muy_alto")))
+        assertEquals(listOf("Hecho contra vehículo o autopartes; verificar alcance y valor"), ReportsDomain.criticalReasons(report(ReportsDomain.VEHICLE, "muy_alto")))
     }
 
     @Test
@@ -38,7 +38,8 @@ class DecisionRulesTest {
     @Test
     fun oldReportsWithoutValueStillWork() {
         assertEquals("sin_dato", ReportsDomain.valueBand(ReportsDomain.TYPES[0], null))
-        assertEquals("alto", ReportsDomain.valueBand(ReportsDomain.VEHICLE, null))
+        assertEquals("sin_dato", ReportsDomain.valueBand(ReportsDomain.VEHICLE, null))
+        assertEquals("bajo", ReportsDomain.valueBand(ReportsDomain.VEHICLE, "bajo"))
     }
 
     @Test

@@ -12,14 +12,24 @@ TYPES = {"persona": "A una persona", "negocio": "A un negocio", "vivienda": "A u
 STATUSES = {"recibido": "Recibido", "validado": "Validado", "cerrado": "Cerrado", "duplicado": "Duplicado", "descartado": "Descartado"}
 VALID_STATUSES = {"validado", "cerrado"}
 
-# Unidad Impositiva Tributaria. Verificar y actualizar cada año (2025: S/ 5 350).
+# UIT por vigencia: DS 301-2025-EF, S/ 5 500 para 2026.
 # El 10% de la UIT separa la falta por hurto (Art. 444) del hurto simple (Art. 185).
-UIT = 5350
+UIT_YEAR = 2026
+UIT = 5500
+UIT_VALUES = {2025: 5350, 2026: 5500}
 FALTA_LIMIT = round(UIT * 0.10)
 
 # Valor aproximado de lo sustraído, en soles.
 VALUE_BANDS = {"sin_dato": "No indicado", "bajo": f"Hasta S/ {FALTA_LIMIT} (10% de la UIT)",
                "medio": f"S/ {FALTA_LIMIT + 1} a S/ 2 000", "alto": "S/ 2 001 a S/ 10 000", "muy_alto": "Más de S/ 10 000"}
+
+
+def value_label(report):
+    """Conserva el significado de rangos capturados con la UIT anterior."""
+    year = report.get('value_basis_year', UIT_YEAR)
+    limit = round(UIT_VALUES.get(year, UIT) * .1)
+    labels = {**VALUE_BANDS, 'bajo': f'Hasta S/ {limit}', 'medio': f'S/ {limit + 1} a S/ 2 000'}
+    return labels[value_band(report)] + (f' (referencia {year})' if value_band(report) in {'bajo', 'medio'} else '')
 
 # Pesos del índice de daño. Un robo menor vale 1; un robo de vehículo de alto valor vale 6 o más.
 # Son supuestos explícitos del demo (pendiente calibrar con expertos, p. ej. AHP), no un estándar.
@@ -57,7 +67,21 @@ def dbscan(rows, eps=250, min_samples=4):
     -1 = ruido, None = no visitado. El periodo se filtra antes de agrupar.
     """
     labels = [None] * len(rows)
-    neighbors = [[j for j, b in enumerate(rows) if distance(a, b) <= eps] for a in rows]
+    if eps > 0 and all(BOUNDS['south'] <= r['lat'] <= BOUNDS['north'] and BOUNDS['west'] <= r['lng'] <= BOUNDS['east'] for r in rows):
+        # En el área de Majes, 100 km/grado es una cota conservadora en ambos ejes.
+        # El índice solo reduce candidatos; la decisión final siempre usa Haversine.
+        step = eps/100000
+        buckets = {}
+        for i, r in enumerate(rows):
+            key = (math.floor(r['lat']/step), math.floor(r['lng']/step))
+            buckets.setdefault(key, []).append(i)
+        neighbors = []
+        for r in rows:
+            x, y = math.floor(r['lat']/step), math.floor(r['lng']/step)
+            candidates = sorted(j for dx in (-1,0,1) for dy in (-1,0,1) for j in buckets.get((x+dx,y+dy), []))
+            neighbors.append([j for j in candidates if distance(r, rows[j]) <= eps])
+    else:
+        neighbors = [[j for j, b in enumerate(rows) if distance(a, b) <= eps] for a in rows]
     cluster = 0
     for i in range(len(rows)):
         if labels[i] is not None:
@@ -83,13 +107,26 @@ def dbscan(rows, eps=250, min_samples=4):
     return labels
 
 
+def spatial_index(rows):
+    buckets = {}
+    for r in rows:
+        key = (math.floor(r['lat']/.003), math.floor(r['lng']/.003))
+        buckets.setdefault(key, []).append(r)
+    return {'buckets': buckets, 'rows': rows}
+
+
+def spatial_candidates(index, report):
+    if not (BOUNDS['south'] <= report['lat'] <= BOUNDS['north'] and BOUNDS['west'] <= report['lng'] <= BOUNDS['east']):
+        return index['rows']
+    x, y = math.floor(report['lat']/.003), math.floor(report['lng']/.003)
+    return [r for dx in (-1,0,1) for dy in (-1,0,1) for r in index['buckets'].get((x+dx,y+dy), [])]
+
+
 def value_band(report):
-    """Valor declarado; un robo de vehículo sin dato se asume al menos 'alto'."""
+    """Conserva el valor declarado; la modalidad no permite imputar un importe."""
     band = report.get('value_band') or 'sin_dato'
     if band not in VALUE_BANDS:
         band = 'sin_dato'
-    if band in {'sin_dato', 'bajo', 'medio'} and report.get('subtype') == 'vehiculo':
-        return 'alto'
     return band
 
 
@@ -108,10 +145,12 @@ def harm(report):
 def critical_reasons(report):
     """Motivos por los que un solo reporte merece alerta, sin esperar a que se acumulen."""
     reasons = []
+    if report.get('weapon'):
+        reasons.append('Arma reportada; verificar peligro actual')
     if report.get('injury'):
         reasons.append('Lesión reportada')
     if report.get('subtype') == 'vehiculo':
-        reasons.append('Robo de vehículo')
+        reasons.append('Hecho contra vehículo o autopartes; verificar alcance y valor')
     if value_band(report) == 'muy_alto' and report.get('subtype') != 'vehiculo':
         reasons.append('Pérdida mayor a S/ 10 000')
     if harm(report)['score'] >= CRITICAL_HARM and not reasons:
@@ -164,7 +203,7 @@ def selected(rows, days=30, subtype='all', band='all', clock=None, previous=Fals
     return result
 
 
-def statistics(rows, days=30, subtype='all', band='all', clock=None):
+def statistics(rows, days=30, subtype='all', band='all', clock=None, *, include_labels=False):
     clock = clock or now()
     verified = [r for r in rows if r['status'] in VALID_STATUSES]
     current = selected(verified, days, subtype, band, clock)
@@ -191,7 +230,7 @@ def statistics(rows, days=30, subtype='all', band='all', clock=None):
     modalities = [{"key": k, "label": v, "count": sum(r['subtype'] == k for r in current)} for k, v in TYPES.items()]
     labels = dbscan(current)
     clusters = len(set(labels) - {-1})
-    return {
+    result = {
         "total": len(current), "previous_total": len(previous),
         "change_pct": round((len(current) - len(previous)) / len(previous) * 100, 1) if previous else None,
         "days": days, "generated_at": clock.isoformat(), "synthetic": True,
@@ -203,3 +242,6 @@ def statistics(rows, days=30, subtype='all', band='all', clock=None):
         "timeline": [{"date": (start + timedelta(days=i)).isoformat(), "count": timeline[(start + timedelta(days=i)).isoformat()]} for i in range(days)],
         "method": {"algorithm": "DBSCAN", "eps_meters": 250, "min_samples": 4, "grid_degrees": step, "min_public_count": 3},
     }
+    if include_labels:
+        result['_labels'] = labels
+    return result

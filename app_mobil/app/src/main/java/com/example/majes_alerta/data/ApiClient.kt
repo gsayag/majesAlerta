@@ -36,11 +36,15 @@ class ApiClient(private val baseUrl: String) {
 
     fun createReport(report: Report, photoBase64: String?): CreatedReport {
         val body = mapOf(
+            "client_request_id" to (report.submissionKey ?: throw ApiRejected("Falta el identificador persistente del envío.")),
             "subtype" to (ReportsDomain.TYPE_KEYS[report.type] ?: throw ApiRejected("Modalidad no reconocida.")),
             "occurred_at" to toLimaIso(report.occurredAt),
             "description" to report.description.trim(),
             "lat" to report.location.latitude,
             "lng" to report.location.longitude,
+            "location_accuracy" to report.location.accuracy,
+            "location_source" to report.location.source,
+            "value_basis_year" to (report.valueBasisYear ?: 2025),
             "weapon" to report.weapon,
             "injury" to report.injury,
             "value_band" to (report.valueBand ?: "sin_dato"),

@@ -115,7 +115,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 synthetic = true,
                 valueBand = draft.valueBand ?: "sin_dato",
                 force = draft.force ?: "sin_dato",
-                circumstances = draft.circumstances ?: emptyList()
+                circumstances = draft.circumstances ?: emptyList(),
+                submissionKey = UUID.randomUUID().toString(),
+                valueBasisYear = draft.valueBasisYear ?: 2025
             )
 
             update { current ->
@@ -151,8 +153,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private suspend fun send(r: Report) {
         // Si otra llamada ya lo envió, no repetir.
-        val latest = _uiState.value?.reports?.find { it.id == r.id } ?: return
+        var latest = _uiState.value?.reports?.find { it.id == r.id } ?: return
         if (latest.syncStatus == SyncStatus.SENT) return
+        if (latest.submissionKey == null) {
+            latest = latest.copy(submissionKey = UUID.randomUUID().toString())
+            val prepared = latest
+            updateReportNow(r.id) { prepared }
+        }
         try {
             val photo = deviceService.jpegBase64(latest.photo)
             val created = ApiClient(apiUrl()).createReport(latest, photo)

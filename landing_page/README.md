@@ -1,6 +1,8 @@
-# Majes Alerta · Observatorio 2.0
+# Majes Alerta · Observatorio 3.0
 
 Demo universitario de reportes de **robos y hurtos**, análisis territorial con IA y evaluación de DBSCAN, para el área ilustrativa de El Pedregal, distrito de Majes, Arequipa. Los reportes son ficticios. No se envían denuncias a autoridades.
+
+Alcance completo, modelos, diagramas y validación: [plataforma 3.0](docs/PLATAFORMA_3_0.md). Correcciones previas: [versión 2.1](docs/CAMBIOS_2_1.md).
 
 ## Abrir en Windows
 
@@ -39,14 +41,21 @@ La base anterior es compatible. Si contiene fechas antiguas puede haber filtros 
 | `/panel` | Vista pública | Filtros sincronizados, calor, celdas, agrupaciones DBSCAN, recurrencia, comparación de periodos, matriz día/hora, modalidades, PDF y CSV. |
 | `/gestion` | Revisión privada | Prioridad explicable, figura legal sugerida y confirmable, coincidencias, validación, duplicado, descarte y cierre. |
 | `/gestion-datos` | Gestión y calidad privada | Estados, prioridades, pendientes, mediana hasta primera revisión y calidad de campos/evidencias. |
-| `/analisis` | Análisis con IA privado | La IA interpreta los datos y propone dónde actuar, qué hacer, quién y cuándo, con un indicador para medirlo. |
+| `/analisis` | Inteligencia territorial privada | Modos preventivo, reactivo, predictivo y calidad; alertas persistentes, entrenamiento, métricas, radar, escenarios y explicaciones. |
 | `/acciones` | Seguimiento privado | Acciones preventivas registradas (desde la IA o a mano), estado, notas y evaluación antes/durante frente al resto del área. |
 | `/laboratorio` | Laboratorio público sintético | Radio/mínimo configurables, semilla, escenarios conocidos, cobertura, precisión, F1 y tiempos por tamaño. |
 | `/metodologia` | Criterios | Cómo leer las métricas y activar Google Maps. |
 | `/reportar` | Formulario web de prueba | Registro de un caso ficticio. El canal normal del ciudadano es la app Android; la web es sobre todo para administración. |
 | `/seguimiento` | Seguimiento | Código privado aleatorio y estados del reporte. |
 
-Contraseña pública del demo: **`MajesDemo2026!`**. Cambiable con `DEMO_ADMIN_PASSWORD`. La protección de sesión es solo para demostración local, no para producción.
+Contraseña pública del demo: **`MajesDemo2026!`**. Cambiable con `DEMO_ADMIN_PASSWORD`. También puedes crear cuentas individuales y roles desde Inteligencia territorial → Datos y trazabilidad. La protección sigue requiriendo endurecimiento para un despliegue real.
+
+### Menú según el perfil (modo académico)
+
+- **Visitante (sin iniciar sesión):** Panorama territorial, Reportar un hecho y Mi seguimiento. Al final del menú aparece «Acceso de administración».
+- **Administración (con la contraseña del demo):** además Revisar reportes, Gestión y calidad, Inteligencia territorial y Seguimiento de acciones, y la opción «Cerrar sesión».
+- **Laboratorio DBSCAN y Metodología** no aparecen en el menú para nadie; siguen disponibles escribiendo `/laboratorio` o `/metodologia` en la dirección.
+- Ocultar una vista no la protege: lo que impide el acceso son las rutas `/api/admin/*`, que exigen sesión. Un sistema real usaría cuentas y roles con inicio de sesión tradicional.
 
 ## Conectar la app Android
 
@@ -57,7 +66,7 @@ La app de `app_mobil` envía cada reporte nuevo a `POST /api/reports` y consulta
 3. Crea un reporte con el punto ficticio (la ubicación debe estar dentro del área de El Pedregal). Si no hay conexión queda **pendiente** y se reintenta al abrir la app o con *Enviar pendientes*.
 4. Valida el caso en `/gestion` y en la app toca *Actualizar estado*.
 
-Solo para demo: HTTP sin cifrar y sin cuentas. Un reintento tras un corte de red puede duplicar un reporte; la revisión lo marca como posible coincidencia.
+Solo para demo: HTTP sin cifrar y sin cuentas. Los clientes actualizados envían una clave persistente: un reintento del mismo contenido conserva el reporte. Los clientes antiguos sin clave aún pueden crear duplicados.
 
 ## Hurto o robo (Código Penal)
 
@@ -65,7 +74,7 @@ Quien reporta no elige el artículo. Responde preguntas simples (¿hubo violenci
 
 | Figura | Artículo | Regla del demo |
 | --- | --- | --- |
-| Falta por hurto | 444 | Hurto simple de un bien de hasta 10% de la UIT (S/ 535 con UIT de S/ 5 350). |
+| Falta por hurto | 444 | Hurto simple de un bien de hasta 10% de la UIT (S/ 550 con UIT de S/ 5 500 para 2026). |
 | Hurto simple | 185 | Sin violencia ni amenaza y sin agravantes. |
 | Hurto agravado | 186 | Sin violencia, pero de noche, con destreza o escalamiento, en vivienda habitada, por dos o más personas, sobre un vehículo u organización criminal. |
 | Hurto de uso | 187 | Sin violencia; el bien se usó y se devolvió o abandonó. |
@@ -80,12 +89,12 @@ Quien reporta no elige el artículo. Responde preguntas simples (¿hubo violenci
 
 ## Análisis con IA
 
-`/analisis` (privado) responde «¿dónde actuar primero?». `ai_analysis.py` arma un resumen **agregado** por zona (reportes, índice de daño, robos/hurtos, figuras legales, franja y modalidad predominantes, recurrencia, agrupaciones DBSCAN, horas pico, tendencia) y se lo entrega a Claude, que devuelve en JSON con esquema fijo: lectura general, hasta 5 zonas con diagnóstico, acciones (qué, quién, cuándo) e indicador para medir el efecto, patrones y limitaciones.
+`/analisis` (privado) responde «¿dónde actuar primero?». `ai_analysis.py` arma un resumen **agregado** por zona (reportes, índice de daño, robos/hurtos, figuras legales, franja y modalidad predominantes, recurrencia, agrupaciones DBSCAN, horas pico, tendencia) y se lo entrega a Claude. El sistema conserva las cifras calculadas y valida las acciones propuestas. La respuesta usa un esquema fijo: lectura general, hasta 5 zonas con diagnóstico, acciones (qué, quién, cuándo) e indicador para medir el efecto, patrones y limitaciones.
 
 - **No se envían** descripciones, identificadores, fotos ni coordenadas exactas. La página permite ver exactamente lo que recibió la IA.
 - Para activarla (opcional): `pip install anthropic` y `ANTHROPIC_API_KEY` (o `ant auth login`). Modelo por defecto `claude-opus-5-5`; se cambia con `MAJES_AI_MODEL`.
 - Sin el paquete o sin credenciales, la misma página muestra un **análisis por reglas** con el mismo formato y lo indica. El demo sigue funcionando sin internet.
-- Cada análisis se guarda 30 minutos por filtro y datos; «Regenerar» fuerza uno nuevo. Cada llamada a la IA consume créditos de la API.
+- Cada análisis se guarda 30 minutos por fecha, zona, filtros, contenido y versión; «Regenerar» fuerza uno nuevo. Cada llamada a la IA consume créditos de la API.
 - Las recomendaciones requieren criterio humano: no predicen delitos ni señalan personas.
 
 ## Seguimiento de acciones
@@ -93,12 +102,12 @@ Quien reporta no elige el artículo. Responde preguntas simples (¿hubo violenci
 Cierra el ciclo **dato → decisión → resultado**. En `/analisis` cada acción recomendada tiene un botón «Registrar»; también se puede registrar a mano en `/acciones` (zona, acción, responsable, fechas y franja). Por defecto dura 4 semanas.
 
 Cómo se evalúa (`actions.py`):
-- Se cuentan los reportes **validados** de la zona (y de la franja, si se eligió) durante la acción y en el mismo número de días justo antes de empezar.
+- Se cuentan los reportes **validados** de la zona (y de la franja, si se eligió) durante los días completos de la acción (hasta ayer) y en el mismo número de días justo antes de empezar, conservando familia, modalidad y franja.
 - Ese cambio se compara con el **resto del área** en las mismas fechas. Si todo bajó por igual, no se atribuye la baja a la acción.
 - Veredictos: muy pronto (menos de 7 días), pocos datos (menos de 5 reportes), aumentaron, bajaron más que el resto, bajaron como el resto, sin cambio.
 - Es una lectura descriptiva para decidir si mantener, ajustar o cambiar la acción: **no prueba causalidad**.
 
-La IA recibe las acciones registradas y su resultado, para no repetir lo que ya se hace y proponer ajustes donde no funciona.
+La IA recibe categorías de las acciones registradas y su resultado, para no repetir lo que ya se hace y proponer ajustes donde no funciona.
 
 ## Mapas
 
@@ -122,7 +131,7 @@ Fuente y licencia de calles: `docs/CARTOGRAFIA.md`. No se incluye búsqueda de d
 - Mediana de revisión: primera transición diferente de recibido menos creación; se excluyen intervalos negativos y se muestra el número de registros usados. No equivale a atención policial ni tiempo de resolución.
 - Calidad: campos presentes, coordenadas dentro del área, foto opcional, duplicados confirmados / total de la cohorte por fecha del hecho. No mide verdad del reporte.
 - Prioridad: máximo 100 (base 10, arma 30, lesión 15, valor de lo robado hasta 15, recencia hasta 15, recurrencia cercana hasta 15). No es AHP aplicado ni un modelo entrenado.
-- Índice de daño: 1 base + valor de lo robado (medio 1, alto 3, más de S/ 10 000: 5) + arma 3 + lesión 4. Un robo de vehículo sin valor indicado se asume alto.
+- Índice de daño: 1 base + valor de lo robado (medio 1, alto 3, más de S/ 10 000: 5) + arma 3 + lesión 4. Se conserva el valor declarado; vehículo o autopartes solicita revisión sin imputar un importe.
 - Alertas para decidir (`/gestion-datos`): un reporte alerta solo si tiene lesión, es robo de vehículo o su daño es ≥ 6. Las zonas se ordenan por daño acumulado (media ≥ 6, alta ≥ 12); tres o más robos de bajo impacto quedan en vigilancia. Así un único robo de auto aparece aunque no haya otros reportes cerca, y dos robos de lentes no disparan una alerta. Los pesos son supuestos del demo para calibrar con expertos.
 
 ## Laboratorio
@@ -154,10 +163,23 @@ El escenario no cambia la base de reportes ni se mezcla con las estadísticas. S
 - `web/map.js`: adaptadores Leaflet/local y Google; `grid-map.js`: alternativa esquemática.
 - `web/report-pdf.js`: PDF generado en el navegador.
 
-La app Android usa esta misma API (ver «Conectar la app Android»). El próximo paso sería migrar a PostgreSQL/PostGIS con cuentas y roles; no es necesario reescribir los gráficos para hacerlo.
+La app Android usa esta misma API (ver «Conectar la app Android»). La versión 3.0 incorpora cuentas, roles y trazabilidad. Una migración a PostgreSQL/PostGIS se evaluaría por concurrencia y consultas espaciales medidas; no exige reescribir los gráficos.
 
 ## Validación y límites
 
-Ejecuta `python3 -m unittest discover -s tests -v`: 26 pruebas cubren registro/revisión, acceso, datos agregados, filtros, matriz temporal, recurrencia, métricas y escenarios DBSCAN. Las comprobaciones visuales y límites específicos están en `docs/VALIDACION.md`.
+Ejecuta `python3 -m unittest discover -s tests -v`: 91 pruebas cubren registro/revisión, acceso, datos agregados, filtros, matriz temporal, recurrencia, métricas y escenarios DBSCAN. Las comprobaciones visuales y límites específicos están en `docs/VALIDACION.md`.
 
-180 registros ficticios se crean una vez por base. La base y fotos de las pruebas no se incluyen. La web trabaja con el servidor local Python/SQLite; no debe publicarse tal cual para recibir datos personales reales. No hay monitoreo GPS continuo, notificaciones, análisis automático de fotografías, predicción, despacho de patrullas ni integración municipal.
+180 registros ficticios se crean una vez por base. La base y fotos de las pruebas no se incluyen. La web trabaja con el servidor local Python/SQLite; no debe publicarse tal cual para recibir datos personales reales. No hay monitoreo GPS continuo, notificaciones, análisis automático de fotografías, despacho de patrullas ni integración municipal.
+
+
+## Inteligencia territorial 3.0
+
+- **Preventivo:** recurrencia y tendencia por semanas completas, perfiles por zona y comparación con vecinas cuando hay historia suficiente.
+- **Reactivo:** monitor cada cinco minutos y al recibir/revisar reportes; alertas con evidencia, prioridad, responsable y estado.
+- **Predictivo:** entrenamiento explícito de Poisson regularizado, línea base estacional, validación temporal y geográfica exploratoria, intervalos, versiones y artefactos exportables. Los datos ficticios bloquean la aprobación operativa.
+- **Diagramas:** perfil horario radial, radar con valores crudos y escalas explícitas, comparación territorial, curvas con incertidumbre y flujo de arquitectura.
+- **Calidad:** cobertura declarada, controles de faltantes y duplicados, trazabilidad de revisión y respaldo privado.
+
+Módulos nuevos: `intelligence.py`, `forecasting.py`, `operations.py`, `maintenance.py`, `web/charts.js` y `web/intelligence-ui.js`.
+
+Pruebas de gráficos y filtros: `node --test tests/query-state.test.mjs tests/charts.test.mjs tests/intelligence-reading.test.mjs`. Node sigue siendo opcional para ejecutar la aplicación. El recorrido de navegador se documenta en [PLATAFORMA_3_0.md](docs/PLATAFORMA_3_0.md).

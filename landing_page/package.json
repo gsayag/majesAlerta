@@ -1,11 +1,13 @@
 {
   "name": "majes-alerta-demo",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "private": true,
   "type": "module",
   "description": "Demo universitario local de reporte de robos y análisis territorial",
   "scripts": {
     "dev": "python3 server.py",
-    "test": "python3 -m unittest discover -s tests -v"
+    "test": "python3 -m unittest discover -s tests -v",
+    "test:web": "node --test tests/query-state.test.mjs tests/charts.test.mjs tests/intelligence-reading.test.mjs",
+    "test:browser": "node tests/browser-smoke.mjs"
   }
 }
