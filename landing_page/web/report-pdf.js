@@ -16,12 +16,13 @@ export function createReport(s,config){
  header('Informe territorial de reportes');
  para('DEMO UNIVERSITARIO. Datos ficticios; no representa estadísticas oficiales ni predicciones de delitos.');
  para(`Periodo: ${s.period.start} al ${s.period.end}. Comparación: ${s.period.previous_start} al ${s.period.previous_end}. Modalidad: ${config.types[s.subtype]||'Todas'}. Franja: ${s.band==='all'?'Todas':['00:00-05:59','06:00-11:59','12:00-17:59','18:00-23:59'][+s.band]}. Hora de Perú (UTC-5).`);
+ para(`Zona: ${s.zone&&s.zone!=='all'?s.zone:'Todas las zonas'}. Familia: ${config.families?.[s.family]||'Robos y hurtos'}. ${s.coverage?.message||'Cobertura desconocida.'}`);
  gridTable(['Indicador','Resultado'],[
- ['Reportes validados o cerrados',s.total],['Periodo anterior',s.previous_total],['Diferencia absoluta',s.difference],['Variación porcentual',s.change_pct===null?'Sin base previa':s.change_pct+'%'],['Agrupaciones DBSCAN',s.clusters],['Reportes fuera de agrupaciones',s.noise],['Reportes en celdas publicables',s.visible_reports]],[125,55]);
+ ['Reportes validados o cerrados',s.total],['Periodo anterior',s.previous_total??'Reservado'],['Diferencia absoluta',s.difference??'Reservado'],['Variación porcentual',s.change_pct===null?'Sin base previa publicable':s.change_pct+'%'],['Agrupaciones DBSCAN',s.clusters],['Reportes fuera de agrupaciones',s.noise],['Reportes en celdas publicables',s.visible_reports]],[125,55]);
  section('Evolución diaria comparada');
  ensure(70);const base=y+45,top=y+3,left=22,right=192,max=Math.max(1,...s.timeline.flatMap(d=>[d.count,d.previous_count]));
  doc.setDrawColor(220,228,218);doc.line(left,base,right,base);text(max,15,top,10);text('0',15,base,10);
- for(const [key,color] of [['previous_count',[178,119,51]],['count',green]]){doc.setDrawColor(...color);doc.setLineWidth(.7);let prev=null;s.timeline.forEach((d,i)=>{const p=[left+i*(right-left)/Math.max(1,s.timeline.length-1),base-(base-top)*d[key]/max];if(prev)doc.line(...prev,...p);prev=p;});}
+ for(const [key,color] of [['previous_count',[178,119,51]],['count',green]]){doc.setDrawColor(...color);doc.setLineWidth(.7);let prev=null;s.timeline.forEach((d,i)=>{if(d[key]===null){prev=null;return;}const p=[left+i*(right-left)/Math.max(1,s.timeline.length-1),base-(base-top)*d[key]/max];if(prev)doc.line(...prev,...p);prev=p;});}
  text(s.period.start,left,base+6,10);text(s.period.end,167,base+6,10);y=base+15;
  para('Verde: periodo actual. Ocre: periodo anterior, alineado por día. El día actual puede estar incompleto.');
  doc.addPage();header('Tiempo y modalidades');
@@ -45,6 +46,34 @@ export function createReport(s,config){
  para('Las geometrías públicas son celdas aproximadas de 0,006 grados y mínimo 3 reportes. Las huellas de los grupos pueden superponerse. Los identificadores cambian entre consultas. El umbral no garantiza anonimato frente a filtros repetidos.');
  para('Solo se incluyen reportes validados o cerrados. La validación es una revisión del prototipo, no una verificación policial. El cierre no indica resolución del delito.');
  para('Los datos no permiten estimar tasas de criminalidad, predecir delitos ni demostrar reducción de robos o hurtos. El mapa de calles no se incorpora al PDF; se exportan estadísticas y gráficos del filtro.');
+ if(s.intelligence){
+   doc.addPage();header('Prevención y comparación');
+   para(`Motor preventivo: ${s.intelligence.period.start} al ${s.intelligence.period.end}, días completos. Tendencias y prioridades son reglas explicables, no probabilidades.`);
+   gridTable(['Zona','Reportes','Daño','Tendencia'],s.intelligence.comparisons.slice(0,10).map(p=>[p.name,p.count,p.harm,p.trend]),[45,30,30,75]);
+   const profiles=s.intelligence.profiles, selected=profiles[0], other=s.intelligence.comparisons.find(p=>p.name!==selected?.name);
+   if(selected){
+     section('Perfil relativo de zonas');ensure(110);
+     const cx=105,cy=y+40,r=28;
+     for(const scale of [.25,.5,.75,1]){doc.setDrawColor(210,220,205);const points=[[cx,cy-r*scale],[cx+r*scale,cy],[cx,cy+r*scale],[cx-r*scale,cy]];for(let i=0;i<4;i++)doc.line(...points[i],...points[(i+1)%4]);}
+     [selected,other].filter(Boolean).forEach((p,k)=>{doc.setDrawColor(...(k?[169,103,34]:green));doc.setLineWidth(.7);const points=p.radar.values.map((v,i)=>[cx+Math.sin(i*Math.PI/2)*r*v/100,cy-Math.cos(i*Math.PI/2)*r*v/100]);for(let i=0;i<4;i++)doc.line(...points[i],...points[(i+1)%4]);});
+     text('Reportes',cx-9,cy-r-7,10);text('Daño',cx+r+5,cy,10);text('Recurrencia',cx-11,cy+r+10,10);text('Daño reciente',cx-r-34,cy,10);
+     y=cy+r+20;para(`Verde: ${selected.name}.${other?' Ocre: '+other.name+'.':''} Cada eje expresa porcentaje del máximo del filtro. No es riesgo calibrado.`);
+     gridTable(['Variable','Valor observado','Máximo'],selected.radar.labels.map((label,i)=>[label,selected.radar.raw[i],selected.radar.maxima[i]]),[80,50,50]);
+   }
+   doc.addPage();header('Perfil horario y proyección');
+   section('Distribución radial por hora');ensure(95);
+   const values=Array.from({length:24},(_,h)=>s.matrix.reduce((n,row)=>n+row[h],0)),maxValue=Math.max(1,...values),cx=105,cy=y+35;
+   doc.setDrawColor(215,225,210);doc.circle(cx,cy,12);doc.circle(cx,cy,30);
+   values.forEach((v,h)=>{const a=h*Math.PI/12,from=12,to=12+18*v/maxValue;doc.setDrawColor(...green);doc.setLineWidth(1.2);doc.line(cx+Math.sin(a)*from,cy-Math.cos(a)*from,cx+Math.sin(a)*to,cy-Math.cos(a)*to);});
+   text('00 h',cx-4,cy-35,10);text('06 h',cx+33,cy,10);text('12 h',cx-4,cy+38,10);text('18 h',cx-45,cy,10);y=cy+47;
+   para('La longitud representa cantidad por hora del hecho. No es una probabilidad. La matriz temporal contiene los conteos detallados.');
+   section(s.forecast?.available?'Proyección de reportes':'Proyección no disponible');
+   para(s.forecast?.reason||'No existe un modelo evaluado para estos filtros.');
+   if(s.forecast?.available){
+     gridTable(['Fecha','Esperado','Inferior','Superior'],s.forecast.series.map(p=>[p.date,p.expected.toFixed(2),p.lower??'—',p.upper??'—']),[60,40,40,40]);
+     para(s.forecast.interval_note);para(`Modelo #${s.forecast.model_id}, versión ${s.forecast.model_version}; ejecución #${s.forecast.prediction_id}. Corte: ${s.forecast.input_cutoff}.`);
+   }
+ }
  section('Trazabilidad');para(`Generado: ${new Date(s.generated_at).toLocaleString('es-PE',{timeZone:'America/Lima'})} (Perú). Procesamiento analítico: ${s.elapsed_ms} ms, sin red ni renderizado. Fuente: base local ficticia de Majes Alerta.`);
  const pages=doc.getNumberOfPages();for(let i=1;i<=pages;i++){doc.setPage(i);doc.setDrawColor(220,228,218);doc.line(15,282,195,282);text('Proyecto académico · Datos ficticios · Robos y hurtos',15,289,9);text(`${i} / ${pages}`,181,289,9);}
  return doc;

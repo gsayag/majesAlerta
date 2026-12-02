@@ -6,7 +6,7 @@ reglas sugieren la figura legal. La revisión humana confirma o corrige.
 No reemplaza la calificación de la Policía, la Fiscalía ni un juez.
 """
 import json
-from analytics import parse_time, value_band, FALTA_LIMIT
+from analytics import parse_time, value_band, FALTA_LIMIT, UIT_VALUES, UIT_YEAR
 
 LEGAL_CLASSES = {
     'falta_hurto': {'label': 'Falta por hurto', 'article': 'Art. 444', 'family': 'hurto',
@@ -123,11 +123,20 @@ def suggest(report):
         return _result('hurto_agravado', reasons + aggravants, confidence)
 
     band = value_band(report)
+    event_year = parse_time(report['occurred_at']).year
+    legal_uit = UIT_VALUES.get(event_year)
+    basis_uit = UIT_VALUES.get(report.get('value_basis_year', UIT_YEAR))
+    if legal_uit is None or basis_uit is None:
+        return _result('hurto_simple', reasons + ['Falta verificar la UIT aplicable y el importe exacto; figura pendiente de revisión'], 'baja')
+    limit = round(legal_uit * .1)
+    declared_limit = round(basis_uit * .1)
+    if (band == 'bajo' and declared_limit > limit) or (band == 'medio' and declared_limit < limit):
+        return _result('hurto_simple', reasons + [f'El rango declarado cruza el umbral de S/ {limit} ({event_year}); solicitar importe exacto y revisar la figura'], 'baja')
     if band == 'bajo':
-        return _result('falta_hurto', reasons + [f'Valor hasta 10% de la UIT (S/ {FALTA_LIMIT})'], confidence)
+        return _result('falta_hurto', reasons + [f'Valor hasta 10% de la UIT de {event_year} (S/ {limit})'], confidence)
     if band == 'sin_dato':
-        return _result('hurto_simple', reasons + [f'Valor no indicado: si no supera S/ {FALTA_LIMIT} sería falta (Art. 444)'], 'baja')
-    return _result('hurto_simple', reasons + [f'Valor mayor a S/ {FALTA_LIMIT}'], confidence)
+        return _result('hurto_simple', reasons + [f'Valor no indicado: si no supera S/ {limit} sería falta (Art. 444)'], 'baja')
+    return _result('hurto_simple', reasons + [f'Valor mayor a S/ {limit}'], confidence)
 
 
 def _result(key, reasons, confidence):

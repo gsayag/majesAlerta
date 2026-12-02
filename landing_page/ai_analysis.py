@@ -13,6 +13,7 @@ import json
 import os
 import threading
 import time
+import copy
 from collections import Counter, defaultdict
 
 from analytics import TYPES, VALID_STATUSES, now, parse_time, selected
@@ -26,6 +27,8 @@ except ImportError:  # el demo funciona sin dependencias externas
 
 MODEL = os.environ.get('MAJES_AI_MODEL', 'claude-opus-5-5')
 CACHE_SECONDS = 30 * 60
+CACHE_LIMIT = 128
+ANALYSIS_VERSION = '3.0'
 BANDS = ['00:00–05:59', '06:00–11:59', '12:00–17:59', '18:00–23:59']
 WEEKDAYS = ['lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado', 'domingo']
 
@@ -78,6 +81,28 @@ def ai_available():
     return anthropic is not None
 
 
+def safe_action(action):
+    """Convierte textos internos en categorías cerradas antes de consultar al proveedor."""
+    title = action.get('title', '').casefold()
+    categories = [('patrull', 'Patrullaje'), ('alumbr', 'Revisión de alumbrado'),
+                  ('ilumina', 'Revisión de alumbrado'), ('cámara', 'Revisión de cámaras'),
+                  ('camara', 'Revisión de cámaras'), ('campaña', 'Campaña preventiva'),
+                  ('vecinal', 'Coordinación vecinal'), ('estacion', 'Revisión de estacionamientos')]
+    category = next((label for token, label in categories if token in title), 'Acción preventiva registrada')
+    allowed_roles = {'Serenazgo', 'PNP', 'Serenazgo y PNP', 'Municipalidad', 'Juntas vecinales',
+                     'Comerciantes', 'Municipalidad y juntas vecinales', 'Comerciantes y Serenazgo'}
+    role = action.get('responsible', '')
+    evaluation = action.get('evaluation', {})
+    states = {'mejora', 'similar', 'sin_cambio', 'empeora', 'pocos_datos', 'pronto',
+              'sin_iniciar', 'sin_comparacion', 'menor_descenso'}
+    return {'zona': action['zone'], 'accion': category,
+            'responsable': role if role in allowed_roles else 'Responsable interno',
+            'estado': action['status'], 'desde': action['start_date'], 'hasta': action['end_date'],
+            'franja': action['band_label'],
+            'resultado': evaluation.get('state') if evaluation.get('state') in states else 'sin_comparacion',
+            'reportes_antes': evaluation.get('before'), 'reportes_durante': evaluation.get('after')}
+
+
 def build_context(rows, days=30, subtype='all', band='all', family='all', clock=None, actions=None):
     """Resumen agregado que se envía a la IA. Sin texto libre ni datos individuales."""
     clock = clock or now()
@@ -101,6 +126,7 @@ def build_context(rows, days=30, subtype='all', band='all', family='all', clock=
             'eventos_graves': z['critical'], 'robos': z['robos'], 'hurtos': z['hurtos'],
             'figuras_legales': dict(figures.most_common()),
             'franja_predominante': BANDS[hours.most_common(1)[0][0]] if hours else None,
+            'reportes_franja_predominante': hours.most_common(1)[0][1] if hours else 0,
             'modalidad_predominante': TYPES[kinds.most_common(1)[0][0]] if kinds else None,
             'semanas_con_3_o_mas': rec['publishable_weeks'] if rec else 0,
             'cambio_vs_periodo_anterior': rec['change'] if rec else None,
@@ -124,10 +150,7 @@ def build_context(rows, days=30, subtype='all', band='all', family='all', clock=
                                  'franja_principal': BANDS[c['hours'].index(max(c['hours']))]}
                                 for c in s['cluster_details']],
         'eventos_graves': {'total': alerts['individual_total'], 'sin_revisar': alerts['individual_pending']},
-        'acciones_registradas': [{'zona': a['zone'], 'accion': a['title'], 'responsable': a['responsible'],
-                                  'estado': a['status'], 'desde': a['start_date'], 'hasta': a['end_date'],
-                                  'franja': a['band_label'], 'resultado': a['evaluation']['verdict'],
-                                  'reportes_antes': a['evaluation'].get('before'), 'reportes_durante': a['evaluation'].get('after')}
+        'acciones_registradas': [safe_action(a)
                                  for a in (actions or []) if a['status'] != 'cancelada'][:15],
     }
 
@@ -174,7 +197,7 @@ def rules_analysis(context):
             actions.append({'accion': 'Campaña de prevención y cuidado de pertenencias con vecinos y comercios',
                             'responsable': 'Municipalidad y juntas vecinales', 'cuando': 'Próximas 2 semanas'})
         if band.startswith('18') or band.startswith('00'):
-            actions.append({'accion': 'Revisar y reparar el alumbrado público de la zona', 'responsable': 'Municipalidad',
+            actions.append({'accion': 'Inspeccionar el alumbrado y documentar si requiere reparación', 'responsable': 'Municipalidad',
                             'cuando': 'Esta semana'})
         kind = z['modalidad_predominante'] or ''
         if 'Vehículo' in kind:
@@ -192,7 +215,7 @@ def rules_analysis(context):
         current = [a for a in context['acciones_registradas'] if a['zona'] == z['zona'] and a['estado'] in {'en_curso', 'planificada'}]
         if current:
             a = current[0]
-            keep = 'Mantener' if 'más que en el resto' in a['resultado'] else 'Revisar y ajustar'
+            keep = 'Revisar continuidad' if a['resultado'] == 'mejora' else 'Revisar y ajustar'
             actions.insert(0, {'accion': f"{keep}: {a['accion']} ({a['resultado']})", 'responsable': a['responsable'],
                                'cuando': f"Hasta {a['hasta']}"})
         level = 'alta' if z['nivel_por_reglas'] == 'alta' else 'media' if z['nivel_por_reglas'] == 'media' else 'baja'
@@ -203,8 +226,21 @@ def rules_analysis(context):
                            f"{z['robos']} robos y {z['hurtos']} hurtos (predomina {figure}). "
                            f"Franja con más hechos: {band}." + (f" {z['eventos_graves']} eventos graves." if z['eventos_graves'] else ''),
             'acciones': actions[:4],
-            'indicador': f"Reportes validados en {z['zona']} durante {band} en las próximas 4 semanas, frente a los {z['reportes']} actuales.",
+            'indicador': f"Comparar reportes revisados en {z['zona']} durante {band}, "
+                         "en los 28 días completos de la acción y los 28 días anteriores, con los mismos filtros. "
+                         "La referencia se calcula al registrar la acción; no atribuye causalidad.",
         })
+    decisions=context.get('motor_analitico',{}).get('decisiones')
+    if decisions is not None:
+        known={z['zona']:z for z in zones}
+        for decision in decisions:
+            z=known.get(decision['zone'])
+            if z is None:continue
+            z['diagnostico']=decision['problem']+'. '+ ' '.join(decision['reasons'])
+            z['prioridad']=decision['priority'] if decision['priority'] in {'alta','media','baja'} else 'alta' if decision['priority']=='critica' else 'baja'
+            windows=decision['windows']
+            schedule='; '.join(w['day']+' '+w['intervention_start']+'-'+w['intervention_end'] for w in windows) or 'Horario por validar'
+            z['acciones']=[{'accion':decision['action'],'responsable':decision['suggested_area'],'cuando':schedule}]
     t = context['totales']
     patterns = []
     if context['horas_pico']:
@@ -215,58 +251,115 @@ def rules_analysis(context):
     if context['figuras_legales']:
         top = max(context['figuras_legales'], key=lambda x: x['reportes'])
         patterns.append(f"La figura legal más frecuente es {top['figura']} con {top['reportes']} reportes.")
+    engine = context.get('motor_analitico', {})
+    for p in engine.get('preventivo', [])[:5]:
+        patterns.append(f"{p['zona']}: {p['semanas_recurrentes']} de cuatro semanas completas con recurrencia; "
+                        f"tendencia por reglas {p['tendencia']}. La comparación preventiva excluye hoy.")
     limits = ['Análisis por reglas fijas: no interpreta el contexto como lo haría la IA.',
-              'Datos ficticios del demo; los reportes ciudadanos tienen subregistro.']
+              'Datos ficticios del demo; los reportes ciudadanos tienen subregistro.',
+              'Las reglas son descriptivas y sus umbrales requieren validación; no estiman riesgo individual.']
+    prediction = engine.get('predictivo', {})
+    if not prediction.get('available'):
+        limits.append(prediction.get('reason', 'No hay un pronóstico validado disponible para esta consulta.'))
+    elif prediction.get('experimental'):
+        limits.append('Proyección experimental con datos sintéticos, sin validez operativa.')
     if context['eventos_graves']['sin_revisar']:
         limits.append(f"Hay {context['eventos_graves']['sin_revisar']} eventos graves sin revisar que aún no cuentan en las zonas.")
     if t['validados'] < 20:
         limits.append('Hay pocos reportes validados: conviene recolectar más antes de mover recursos.')
     summary = (f"{t['validados']} reportes validados entre {context['periodo']['desde']} y {context['periodo']['hasta']}. "
                + (f"La zona prioritaria es {zones[0]['zona']}." if zones else 'Ninguna zona supera los umbrales.'))
-    return {'resumen': summary, 'zonas_prioritarias': zones, 'patrones': patterns, 'limitaciones': limits}
+    return {'resumen': summary, 'zonas_prioritarias': zones, 'patrones': patterns, 'limitaciones': limits,
+            'preventivo': engine.get('preventivo', []), 'reactivo': engine.get('reactivo', {}),
+            'predictivo': prediction, 'confiabilidad': engine.get('confiabilidad', 'Cobertura no registrada; interpretar con cautela.')}
 
 
 def _fingerprint(rows, actions):
-    data = [sorted((r['id'], r['status'], r.get('legal_class') or '') for r in rows),
-            sorted((a['id'], a['status']) for a in actions or [])]
-    return hashlib.sha256(json.dumps(data).encode()).hexdigest()[:16]
+    data = [sorted(rows, key=lambda r: r['id']), sorted(actions or [], key=lambda a: a['id'])]
+    return hashlib.sha256(json.dumps(data, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
 
 
-def analyze(rows, days=30, subtype='all', band='all', family='all', refresh=False, clock=None, actions=None):
-    key = (days, subtype, band, family, _fingerprint(rows, actions))
+def grounded_analysis(analysis, context):
+    """El motor conserva todas las cifras; el LLM solo propone acciones revisables."""
+    baseline = rules_analysis(context)
+    if context.get('motor_analitico',{}).get('decisiones') is not None:
+        baseline['limitaciones'][0]='Acciones, horarios y prioridades definidos por el motor y su evidencia; el proveedor no los reemplaza.'
+        return baseline
+    proposals = analysis['zonas_prioritarias']
+    if not isinstance(proposals, list):
+        raise ValueError('Formato de zonas no válido.')
+    known = {z['zona']: z for z in baseline['zonas_prioritarias']}
+    for proposal in proposals[:5]:
+        if not isinstance(proposal, dict):
+            raise ValueError('Zona no válida.')
+        target = known.get(proposal.get('zona'))
+        if target is None:
+            continue
+        suggestions = proposal.get('acciones')
+        if not isinstance(suggestions, list):
+            raise ValueError('Formato de acciones no válido.')
+        clean = []
+        for action in suggestions[:4]:
+            if not isinstance(action, dict) or any(not isinstance(action.get(k), str) or not 1 <= len(action[k]) <= 600
+                                                   for k in ('accion', 'responsable', 'cuando')):
+                raise ValueError('Acción no válida.')
+            clean.append({k: action[k] for k in ('accion', 'responsable', 'cuando')})
+        if clean:
+            target['acciones'] = clean
+    baseline['limitaciones'][0] = 'Cifras y patrones calculados por el sistema; acciones propuestas por IA y sujetas a revisión humana.'
+    return baseline
+
+
+def analyze(rows, days=30, subtype='all', band='all', family='all', refresh=False, clock=None, actions=None, zone='all', analytical=None):
+    clock = clock or now()
+    if zone != 'all':
+        rows = [r for r in rows if cell_info(cell_key(r))['name'] == zone]
+        actions = [a for a in (actions or []) if a['zone'] == zone]
+    analytical_hash = hashlib.sha256(json.dumps(analytical or {}, sort_keys=True).encode()).hexdigest()
+    key = (ANALYSIS_VERSION, MODEL, clock.date().isoformat(), days, subtype, band, family, zone, _fingerprint(rows, actions), analytical_hash)
     with _lock:
+        expired = [k for k, v in _cache.items() if time.time() - v['_at'] >= CACHE_SECONDS]
+        for k in expired:
+            del _cache[k]
         hit = _cache.get(key)
         if hit and not refresh and time.time() - hit['_at'] < CACHE_SECONDS:
-            return {**{k: v for k, v in hit.items() if k != '_at'}, 'cached': True}
-        context = build_context(rows, days, subtype, band, family, clock, actions)
-        source, model, notice = 'reglas', None, None
-        if not context['zonas']:
-            analysis = rules_analysis(context)
-            notice = 'No hay zonas con datos suficientes; no se consultó a la IA.'
-        elif anthropic is None:
-            analysis = rules_analysis(context)
-            notice = 'IA no instalada: ejecuta «pip install anthropic» y configura ANTHROPIC_API_KEY.'
-        else:
-            try:
-                analysis, model = ask_claude(context)
-                source = 'claude'
-                known = {z['zona'] for z in context['zonas']}
-                analysis['zonas_prioritarias'] = [z for z in analysis['zonas_prioritarias'] if z['zona'] in known]
-            except anthropic.AuthenticationError:
-                analysis, notice = rules_analysis(context), 'Credenciales de IA no válidas o ausentes (ANTHROPIC_API_KEY o «ant auth login»).'
-            except anthropic.RateLimitError:
-                analysis, notice = rules_analysis(context), 'La IA está saturada. Intenta de nuevo en un minuto.'
-            except anthropic.APIConnectionError:
-                analysis, notice = rules_analysis(context), 'Sin conexión con la IA.'
-            except anthropic.APIStatusError as e:
-                analysis, notice = rules_analysis(context), f'La IA respondió con error {e.status_code}.'
-            except (RuntimeError, ValueError, KeyError, TypeError, StopIteration) as e:
-                analysis, notice = rules_analysis(context), f'No se pudo usar la respuesta de la IA: {e}'
-            if notice:
-                notice += ' Se muestra el análisis por reglas.'
-        cells = {z['zona']: {'name': z['zona'], 'count': z['reportes'], **z['_mapa']} for z in context['zonas']}
-        result = {'source': source, 'model': model, 'notice': notice, 'generated_at': now().isoformat(),
-                  'analysis': analysis, 'context': _public(context),
-                  'map_cells': [cells[z['zona']] for z in analysis['zonas_prioritarias'] if z['zona'] in cells]}
+            return {**copy.deepcopy({k: v for k, v in hit.items() if k != '_at'}), 'cached': True}
+    # Las consultas de red no bloquean otros análisis ni lecturas de caché.
+    context = build_context(rows, days, subtype, band, family, clock, actions)
+    if analytical:
+        context['motor_analitico'] = analytical
+    context['filtros']['zona'] = zone
+    source, model, notice = 'reglas', None, None
+    if not context['zonas']:
+        analysis = rules_analysis(context)
+        notice = 'No hay zonas con datos suficientes; no se consultó a la IA.'
+    elif anthropic is None:
+        analysis = rules_analysis(context)
+        notice = 'IA no instalada: ejecuta «pip install anthropic» y configura ANTHROPIC_API_KEY.'
+    else:
+        try:
+            proposal, model = ask_claude(context)
+            analysis = grounded_analysis(proposal, context)
+            source = 'claude'
+        except anthropic.AuthenticationError:
+            analysis, notice = rules_analysis(context), 'Credenciales de IA no válidas o ausentes.'
+        except anthropic.RateLimitError:
+            analysis, notice = rules_analysis(context), 'La IA está saturada. Intenta de nuevo en un minuto.'
+        except anthropic.APIConnectionError:
+            analysis, notice = rules_analysis(context), 'Sin conexión con la IA.'
+        except anthropic.APIStatusError as e:
+            analysis, notice = rules_analysis(context), f'La IA respondió con error {e.status_code}.'
+        except (RuntimeError, ValueError, KeyError, TypeError, StopIteration):
+            analysis, notice = rules_analysis(context), 'No se pudo validar la respuesta de la IA.'
+        if notice:
+            notice += ' Se muestra el análisis por reglas.'
+    cells = {z['zona']: {'name': z['zona'], 'count': z['reportes'], **z['_mapa']} for z in context['zonas']}
+    result = {'source': source, 'model': model, 'notice': notice, 'generated_at': clock.isoformat(),
+              'analysis_version': ANALYSIS_VERSION, 'zone': zone,
+              'analysis': analysis, 'context': _public(context),
+              'map_cells': [cells[z['zona']] for z in analysis['zonas_prioritarias'] if z['zona'] in cells]}
+    with _lock:
+        if len(_cache) >= CACHE_LIMIT and key not in _cache:
+            del _cache[min(_cache, key=lambda k: _cache[k]['_at'])]
         _cache[key] = {**result, '_at': time.time()}
-        return {**result, 'cached': False}
+    return {**copy.deepcopy(result), 'cached': False}

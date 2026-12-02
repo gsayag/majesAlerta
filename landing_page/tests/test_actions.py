@@ -32,12 +32,12 @@ class ValidationTests(unittest.TestCase):
     def test_valid_action_defaults_to_four_weeks(self):
         a = actions.validate({'zone': ZONE, 'title': 'Patrullaje mixto', 'responsible': 'Serenazgo'}, TODAY)
         self.assertEqual(a['end_date'], (TODAY + timedelta(days=27)).isoformat())
-        self.assertEqual(a['status'], 'en_curso')
+        self.assertEqual(a['status'], 'pendiente')
 
     def test_future_action_is_planned(self):
         a = actions.validate({'zone': ZONE, 'title': 'Patrullaje mixto', 'responsible': 'Serenazgo',
                               'start_date': (TODAY + timedelta(days=3)).isoformat()}, TODAY)
-        self.assertEqual(a['status'], 'planificada')
+        self.assertEqual(a['status'], 'pendiente')
 
     def test_rejects_invalid_input(self):
         base = {'zone': ZONE, 'title': 'Patrullaje mixto', 'responsible': 'Serenazgo'}
@@ -77,8 +77,8 @@ class EvaluationTests(unittest.TestCase):
 
     def test_windows_have_equal_length(self):
         e = actions.evaluate(action(self.start), [], TODAY)
-        self.assertEqual(e['days'], 14)
-        self.assertEqual(e['window_before'], [(self.start - timedelta(days=14)).isoformat(), (self.start - timedelta(days=1)).isoformat()])
+        self.assertEqual(e['days'], 13)  # hoy no es un día completo
+        self.assertEqual(e['window_before'], [(self.start - timedelta(days=13)).isoformat(), (self.start - timedelta(days=1)).isoformat()])
 
     def test_band_and_status_filters(self):
         rows = self.before(6) + [report('noche', self.start, hour=3), report('pend', self.start, status='recibido')]
@@ -121,10 +121,12 @@ class ActionsAPITests(unittest.TestCase):
         self.assertEqual(code, 200)
         self.assertIn(ZONE, data['zones'])
         a = next(x for x in data['actions'] if x['id'] == created['id'])
-        self.assertEqual(a['evaluation']['state'], 'pronto')
+        self.assertEqual(a['evaluation']['state'], 'sin_iniciar')
 
         self.assertEqual(self.request('/api/admin/actions/update', {'id': a['id'], 'status': 'volando'}, cookie)[0], 400)
-        self.assertEqual(self.request('/api/admin/actions/update', {'id': a['id'], 'status': 'finalizada', 'notes': 'Hecho'}, cookie)[0], 200)
+        self.assertEqual(self.request('/api/admin/actions/update', {'id': a['id'], 'status': 'ejecutada', 'notes': 'Sin ejecutar'}, cookie)[0], 400)
+        for state in ('aprobada','programada','en_ejecucion','ejecutada'):
+            self.assertEqual(self.request('/api/admin/actions/update', {'id':a['id'],'status':state,'notes':'Decisión documentada'}, cookie)[0],200)
 
         saved, ai_analysis.anthropic = ai_analysis.anthropic, None  # los tests nunca gastan créditos de la API
         try:
